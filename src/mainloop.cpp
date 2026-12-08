@@ -2113,6 +2113,16 @@ static std::string worldConf(const std::string &world) {
     return worldPath(world) + "/world.mt";
 }
 
+// Is `value`, which came off a `key = value` line, a yes? Only the two a page
+// may set for a world are read, and they are booleans, so this is all the
+// parsing there is; anything else it says is a no.
+static bool flagIsOn(const std::string &value) {
+    std::string lowered;
+    for (char c : value)
+        lowered.push_back(c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c);
+    return lowered == "true" || lowered == "yes" || lowered == "1";
+}
+
 // Put `entries` into a world's own settings file, leaving every other line
 // where it is. This is the only way anything here writes world.mt, so the map
 // and auth backends, the game and the mods stay exactly as they were.
@@ -2186,9 +2196,7 @@ static bool do_ensure_world(const std::string &name, const std::string &game,
     for (const auto &entry : confEntries(flags)) {
         if (entry.first != "creative_mode" && entry.first != "enable_damage")
             continue;
-        const std::string value = lowercase(entry.second);
-        wanted[entry.first] = (value == "true" || value == "yes"
-                || value == "1") ? "true" : "false";
+        wanted[entry.first] = flagIsOn(entry.second) ? "true" : "false";
     }
     if (!wanted.empty() && !writeWorldEntries(name, wanted)) {
         std::cout << "emloop_ensure_world: could not set the world's settings"
