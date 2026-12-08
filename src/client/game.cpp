@@ -739,9 +739,34 @@ bool Game::initSound()
 	return true;
 }
 
+#ifdef __EMSCRIPTEN__
+// A world started from the command line never passes through the mainmenu, and
+// the mainmenu is the only other place that copies a world's own settings into
+// the ones everything reads (builtin/mainmenu/common.lua, menu_worldmt_legacy()).
+// So the two a world carries are applied here, for that world and no other,
+// before its server exists: a page that made a world for a mod it was handed
+// asks for creative mode in that world's world.mt, and this is what makes that
+// true -- the HUD, the inventory, flying and the damage rules all read these.
+static void applyWorldSettings(const std::string &world_path)
+{
+	Settings conf;
+	const std::string path = world_path + DIR_DELIM "world.mt";
+	if (!conf.readConfigFile(path.c_str()))
+		return;
+	for (const char *key : { "creative_mode", "enable_damage" }) {
+		if (conf.exists(key))
+			g_settings->set(key, conf.get(key));
+	}
+}
+#endif
+
 bool Game::createServer(GameStartData &start_data)
 {
 	showOverlayMessage(N_("Creating server..."), 0, 5);
+
+#ifdef __EMSCRIPTEN__
+	applyWorldSettings(start_data.world_spec.path);
+#endif
 
 	std::string bind_str;
 	if (simple_singleplayer_mode) {

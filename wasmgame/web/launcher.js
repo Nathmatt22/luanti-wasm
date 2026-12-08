@@ -947,11 +947,16 @@
 	}
 
 	// Make sure worlds/<name> exists, with `game` as its game; a world that is
-	// already there is left as it is. This is what lets a page start a game with
-	// a mod in one step, there being nowhere else to put the mod.
-	function ensureWorld(name, game) {
+	// already there keeps its map, its game and its mods. `settings` says what
+	// the world is to be of its own, as `key = value` lines; creative_mode and
+	// enable_damage are the only keys read from it, and they go into the world
+	// whether it is new or not, so launching it again is the same game. Empty
+	// leaves the world as it is. This is what lets a page start a game with a
+	// mod in one step, there being nowhere else to put the mod.
+	function ensureWorld(name, game, settings) {
 		var waiting = wait("world-ready:" + name, "Création du monde « " + name + " »");
-		call("emloop_ensure_world", ["string", "string"], [name, game]);
+		call("emloop_ensure_world", ["string", "string", "string"],
+				[name, game, settings || ""]);
 		return waiting;
 	}
 

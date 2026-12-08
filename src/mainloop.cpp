@@ -169,9 +169,13 @@ extern "C" {
     // existing world is left exactly as it is, its game included. A page that
     // has to start a game with a mod in one step needs a world to put the mod
     // in, and that world may be one the player already has.
+    // `flags` holds settings the world is to carry of its own, as `key = value`
+    // lines; only creative_mode and enable_damage are read from it, and they
+    // are written into the world, new or not, so that launching it again is the
+    // same game. Empty leaves the world as it is.
     // Answers asynchronously with emloop_world_ready(name, ok).
     EMSCRIPTEN_KEEPALIVE
-    void emloop_ensure_world(const char *name, const char *game);
+    void emloop_ensure_world(const char *name, const char *game, const char *flags);
 
     // Turn a mod on or off in a saved world, by setting `load_mod_<mod>` in its
     // world.mt, which is the key the game's own "Select mods" dialog writes and
@@ -2109,6 +2113,25 @@ static std::string worldConf(const std::string &world) {
     return worldPath(world) + "/world.mt";
 }
 
+// Put `entries` into a world's own settings file, leaving every other line
+// where it is. This is the only way anything here writes world.mt, so the map
+// and auth backends, the game and the mods stay exactly as they were.
+static bool writeWorldEntries(const std::string &world,
+                              std::map<std::string, std::string> entries) {
+    const std::string path = worldConf(world);
+    std::string existing;
+    if (!readWholeFile(path, existing))
+        return false;
+    std::string out = rewriteConf(existing, entries);
+    if (!out.empty() && out.back() != '\n')
+        out.push_back('\n');
+    // rewriteConf() takes a key out of `entries` when the file already had it;
+    // what is left belongs at the end.
+    for (const auto &entry : entries)
+        out += entry.first + " = " + entry.second + "\n";
+    return writeWholeFile(path, out);
+}
+
 // Make sure a world called `name` exists, with `game` as its game. An existing
 // world is left exactly as it is, its game included: this is called before a
 // page starts a world with a mod in it, and that world may be one the player
@@ -2119,53 +2142,75 @@ static std::string worldConf(const std::string &world) {
 // that file is made from the settings the engine has when it starts, which is
 // after the page has done its installing, and the server writes it the first
 // time the world is saved.
-static bool do_ensure_world(const std::string &name, const std::string &game) {
+static bool do_ensure_world(const std::string &name, const std::string &game,
+                            const std::string &flags) {
     const std::string path = worldPath(name);
     if (!makeDirs(path))
         return false;
     const std::string conf = worldConf(name);
     struct stat st;
-    if (stat(conf.c_str(), &st) == 0)
-        return true;
-    std::string text;
-    text += "world_name = " + name + "\n";
-    text += "gameid = " + game + "\n";
-    text += "backend = sqlite3\n";
-    text += "player_backend = sqlite3\n";
-    text += "auth_backend = sqlite3\n";
-    text += "mod_storage_backend = sqlite3\n";
-    // The two settings a world carries of its own. The dialog copies them from
-    // the settings the game was launched with, which is minetest.conf, and so
-    // does this when the file has them: the page's own files are what the
-    // player set, and a world made here should not quietly disagree with them.
-    std::string settings;
-    readWholeFile(LUANTI_ROOT "/minetest.conf", settings);
-    const std::map<std::string, std::string> launched = confEntries(settings);
-    for (const char *key : { "creative_mode", "enable_damage" }) {
-        auto it = launched.find(key);
-        if (it != launched.end())
-            text += std::string(key) + " = " + it->second + "\n";
+    if (stat(conf.c_str(), &st) != 0) {
+        std::string text;
+        text += "world_name = " + name + "\n";
+        text += "gameid = " + game + "\n";
+        text += "backend = sqlite3\n";
+        text += "player_backend = sqlite3\n";
+        text += "auth_backend = sqlite3\n";
+        text += "mod_storage_backend = sqlite3\n";
+        // The two settings a world carries of its own. The dialog copies them
+        // from the settings the game was launched with, which is minetest.conf,
+        // and so does this when the file has them: the page's own files are
+        // what the player set, and a world made here should not quietly
+        // disagree with them.
+        std::string settings;
+        readWholeFile(LUANTI_ROOT "/minetest.conf", settings);
+        const std::map<std::string, std::string> launched = confEntries(settings);
+        for (const char *key : { "creative_mode", "enable_damage" }) {
+            auto it = launched.find(key);
+            if (it != launched.end())
+                text += std::string(key) + " = " + it->second + "\n";
+        }
+        if (!writeWholeFile(conf, text)) {
+            std::cout << "emloop_ensure_world: could not write " << conf
+                      << std::endl;
+            return false;
+        }
+        std::cout << "emloop_ensure_world: made a world for " << game << " at "
+                  << path << std::endl;
     }
-    if (!writeWholeFile(conf, text)) {
-        std::cout << "emloop_ensure_world: could not write " << conf << std::endl;
+    // What the page asked the world to be goes into the world itself, so that
+    // launching it again -- from here or from the launcher -- is the same game.
+    // Only these two keys can be set from a page: the rest of world.mt names
+    // the map and auth backends, which are not a page's to change.
+    std::map<std::string, std::string> wanted;
+    for (const auto &entry : confEntries(flags)) {
+        if (entry.first != "creative_mode" && entry.first != "enable_damage")
+            continue;
+        const std::string value = lowercase(entry.second);
+        wanted[entry.first] = (value == "true" || value == "yes"
+                || value == "1") ? "true" : "false";
+    }
+    if (!wanted.empty() && !writeWorldEntries(name, wanted)) {
+        std::cout << "emloop_ensure_world: could not set the world's settings"
+                  << std::endl;
         return false;
     }
-    std::cout << "emloop_ensure_world: made a world for " << game << " at "
-              << path << std::endl;
     return true;
 }
 
-void emloop_ensure_world(const char *name, const char *game) {
+void emloop_ensure_world(const char *name, const char *game, const char *flags) {
     std::string worldName(name ? name : "");
     std::string gameId(game ? game : "");
+    std::string flagsText(flags ? flags : "");
     if (!validWorldName(worldName) || !validPackName(gameId)) {
         std::cout << "emloop_ensure_world: rejecting " << worldName << " / "
                   << gameId << std::endl;
         post([worldName]() { notifyWorldReady(worldName, false); });
         return;
     }
-    post([worldName, gameId]() {
-        notifyWorldReady(worldName, do_ensure_world(worldName, gameId));
+    post([worldName, gameId, flagsText]() {
+        notifyWorldReady(worldName,
+                         do_ensure_world(worldName, gameId, flagsText));
     });
 }
 
@@ -2174,21 +2219,11 @@ void emloop_ensure_world(const char *name, const char *game) {
 // they are, which is what makes this safe to call on a world the player has.
 static bool do_set_world_mod(const std::string &world, const std::string &mod,
                              bool enabled) {
-    const std::string path = worldConf(world);
-    std::string existing;
-    if (!readWholeFile(path, existing))
-        return false;
     std::map<std::string, std::string> forced;
     forced["load_mod_" + mod] = enabled ? "true" : "false";
-    std::string out = rewriteConf(existing, forced);
-    if (!out.empty() && out.back() != '\n')
-        out.push_back('\n');
-    // rewriteConf() takes the key out of `forced` when the file already had it;
-    // what is left belongs at the end.
-    for (const auto &entry : forced)
-        out += entry.first + " = " + entry.second + "\n";
-    if (!writeWholeFile(path, out)) {
-        std::cout << "emloop_set_world_mod: could not write " << path << std::endl;
+    if (!writeWorldEntries(world, forced)) {
+        std::cout << "emloop_set_world_mod: could not write "
+                  << worldConf(world) << std::endl;
         return false;
     }
     std::cout << "emloop_set_world_mod: " << mod << (enabled ? " on" : " off")

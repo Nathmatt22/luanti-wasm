@@ -67,6 +67,12 @@
 //    in Chromium at least). launch-api.js is the sending half; a page that can
 //    build the address itself does not need it.
 //
+// The world a mod is run in is creative, with damage off: a mod is something to
+// try out, and one that drops the player into a world of hearts and no way to
+// build is not being tried out -- flying, the whole inventory, nothing to run
+// from. WORLD_SETTINGS below is why that goes into the world itself and not
+// into the settings everything shares.
+//
 // A mod runs Lua with the game's privileges on this origin and is kept in the
 // player's own storage, so a page that can post to this one can put one there.
 // ORIGINS below is how to restrict that; empty accepts any page, which is what
@@ -91,6 +97,14 @@
 
 	// The key menu.js remembers the game the player picked under.
 	var GAME_KEY = "luanti.game";
+
+	// What the world made for a handed-over mod is run as. Written into that
+	// world's own settings rather than into the shared ones, so it is the world
+	// that is creative and not the page: a world created in the launcher, played
+	// there, or joined on a server is exactly as it was. The engine reads these
+	// two back when it starts a world (applyWorldSettings() in client/game.cpp);
+	// on a --world launch the mainmenu is not there to do it.
+	var WORLD_SETTINGS = "creative_mode = true\nenable_damage = false";
 
 	function allowed(origin) {
 		if (!ORIGINS.length)
@@ -294,7 +308,10 @@
 				var game = request.game || rememberedGame();
 				report(target, "preparing", "Préparation de « " + world + " »…",
 						{ world: world });
-				return L.ensureWorld(world, game).then(function (ok) {
+				// Installing only (`play: false`) leaves the world alone; it is
+				// starting one that makes it the creative world this path runs.
+				var settings = play ? WORLD_SETTINGS : "";
+				return L.ensureWorld(world, game, settings).then(function (ok) {
 					if (!ok) {
 						throw new Error("le monde « " + world + " » n'a pas pu être "
 								+ "créé : le jeu « " + game + " » est-il installé ?");
