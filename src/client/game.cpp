@@ -18,6 +18,7 @@
 #include "content_cao.h"
 #include "content/subgames.h"
 #include "client/event_manager.h"
+#include "filesys.h"
 #include "fontengine.h"
 #include "itemdef.h"
 #include "gameparams.h"
