@@ -35,6 +35,14 @@ core.builtin_auth_handler = {
 				end
 			end
 		end
+		-- This page starts a world in creative mode for a mod it was handed, and
+		-- trying a mod out means getting up into the air. Creative mode alone
+		-- does not carry that: flying is the "fly" privilege, and nothing ever
+		-- grants it. applyWorldSettings() in the client sets this for a world
+		-- whose own world.mt says creative, and for nothing else.
+		if core.settings:get_bool("web_creative_fly") then
+			privileges.fly = true
+		end
 		-- All done
 		return {
 			password = auth_entry.password,

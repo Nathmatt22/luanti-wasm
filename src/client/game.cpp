@@ -758,6 +758,18 @@ static void applyWorldSettings(const std::string &world_path)
 		if (conf.exists(key))
 			g_settings->set(key, conf.get(key));
 	}
+	// Flying is the one part of a creative world the game does not grant by
+	// itself: creative mode digs and builds without limits, but being up in the
+	// air is the "fly" privilege, and nothing hands it out. A world that says
+	// it is creative is where a handed-over mod is tried out, and that wants to
+	// get up there; builtin/game/auth.lua gives the privilege to whoever joins
+	// when this is set, and nothing but a creative world sets it.
+	//
+	// Set every time rather than only when it is true: the settings are written
+	// back to minetest.conf when the game is closed, so a world that was
+	// creative must not leave the next one flying.
+	g_settings->set("web_creative_fly",
+			conf.getBool("creative_mode") ? "true" : "false");
 }
 #endif
 
