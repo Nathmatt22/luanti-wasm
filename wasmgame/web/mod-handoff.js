@@ -51,6 +51,21 @@
 //    This is the way in from a link or a popup, where no window can hold the
 //    bytes for this one.
 //
+// 3. From a tab this page opens, with the archive in the address, which is
+//    what a page that would rather not be a frame uses:
+//
+//      https://…/luanti/#luanti-mod=<base64url zip>&luanti-as=mymod
+//        &luanti-game=mtc_gameme&luanti-world=mymod&luanti-player=invité
+//
+//    The archive rides in the fragment, so nothing is uploaded and no server
+//    sees it. There is no channel back to the page that opened the tab, and
+//    that is not an oversight: this page is served with `Cross-Origin-Opener-
+//    Policy: same-origin`, the one value that grants the shared memory the
+//    engine runs on, and it severs `window.opener` in both directions
+//    (`same-origin-allow-popups` keeps the opener and loses the shared memory,
+//    in Chromium at least). launch-api.js is the sending half; a page that can
+//    build the address itself does not need it.
+//
 // A mod runs Lua with the game's privileges on this origin and is kept in the
 // player's own storage, so a page that can post to this one can put one there.
 // ORIGINS below is how to restrict that; empty accepts any page, which is what
@@ -132,13 +147,36 @@
 		return base.trim().slice(0, 200);
 	}
 
+	// An archive that came in the address, as base64url without padding, so
+	// that it survives the fragment untouched.
+	function fromBase64(text) {
+		var body = String(text || "").replace(/\s+/g, "").replace(/-/g, "+")
+			.replace(/_/g, "/").replace(/=+$/, "");
+		if (!body)
+			throw new Error("archive vide dans l'adresse");
+		// atob wants the length to be a multiple of four.
+		while (body.length % 4)
+			body += "=";
+		var binary;
+		try {
+			binary = atob(body);
+		} catch (err) {
+			throw new Error("archive illisible dans l'adresse : ce n'est pas "
+					+ "du base64");
+		}
+		var bytes = new Uint8Array(binary.length);
+		for (var i = 0; i < binary.length; i++)
+			bytes[i] = binary.charCodeAt(i);
+		return bytes;
+	}
+
 	// The mods a request asks for. `mods` is the list; a single `name` and `zip`
 	// is accepted too, which is what a page holding one mod sends.
 	function wanted(request) {
 		var list = [];
 		if (Array.isArray(request.mods)) {
 			request.mods.forEach(function (mod) {
-				if (mod && (mod.zip || mod.url || mod.bytes))
+				if (mod && (mod.zip || mod.url || mod.bytes || mod.base64))
 					list.push(mod);
 			});
 		} else if (request.zip || request.url) {
@@ -149,6 +187,8 @@
 
 	// One mod's archive, however the sending page could hold it.
 	function bytesOf(mod) {
+		if (mod.base64)
+			return Promise.resolve(fromBase64(mod.base64));
 		if (mod.bytes)
 			return Promise.resolve(new Uint8Array(mod.bytes));
 		if (mod.url) {
@@ -170,6 +210,20 @@
 			return Promise.resolve(new Uint8Array(mod.zip));
 		return Promise.reject(new Error("aucune archive pour « "
 				+ (mod.name || "ce mod") + " »"));
+	}
+
+	// A short, stable name for one address, so that a reload of a tab that has
+	// already started a game comes back to the launcher, while the same tab
+	// asked for a different mod still starts it. A fragment can hold most of
+	// the mod, which is why this is a hash and not the address itself.
+	function fingerprint(text) {
+		var h = 0x811c9dc5;
+		for (var i = 0; i < text.length; i++) {
+			h ^= text.charCodeAt(i);
+			h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)))
+				>>> 0;
+		}
+		return "v1-" + h.toString(16);
 	}
 
 	// The game a new world is made with when the request does not name one: the
@@ -315,8 +369,8 @@
 		}
 	}
 
-	// What the address asks for, or null when it asks for nothing.
-	function addressRequest() {
+	// What the query asks for, or null when it asks for nothing.
+	function queryRequest() {
 		var urls = [];
 		var single = param("mod");
 		if (single)
@@ -343,13 +397,54 @@
 		};
 	}
 
+	// What the fragment asks for, or null. This is how a page that opened this
+	// one as a tab gets its archive in: there is no window it can post to (see
+	// the top of this file), so the archive rides in the address instead. A
+	// fragment never reaches the server, so nothing is uploaded for it.
+	function fragmentRequest() {
+		var hash = String(location.hash || "");
+		if (hash.charAt(0) === "#")
+			hash = hash.slice(1);
+		// Cheap check first: a fragment that is not ours is not parsed at all,
+		// and a page with a #section in its address stays a page.
+		if (hash.indexOf("luanti-") < 0)
+			return null;
+		var params;
+		try {
+			params = new URLSearchParams(hash);
+		} catch (err) {
+			return null;
+		}
+		var payloads = params.getAll("luanti-mod");
+		if (!payloads.length)
+			return null;
+		var names = params.getAll("luanti-as");
+		return {
+			mods: payloads.map(function (payload, index) {
+				return { name: names[index] || "", base64: payload };
+			}),
+			game: params.get("luanti-game") || undefined,
+			world: params.get("luanti-world") || undefined,
+			player: params.get("luanti-player") || undefined,
+			play: params.get("luanti-play") !== "0"
+		};
+	}
+
+	// What the address asks for, or null when it asks for nothing. The query
+	// names a zip that is hosted; the fragment carries one that is not.
+	function addressRequest() {
+		return queryRequest() || fragmentRequest();
+	}
+
 	(function fromAddress() {
 		var request = addressRequest();
 		if (!request)
 			return;
+		var stamp = fingerprint(String(location.search || "")
+				+ String(location.hash || ""));
 		var launched = false;
 		try {
-			launched = sessionStorage.getItem(LAUNCHED_KEY) === "1";
+			launched = sessionStorage.getItem(LAUNCHED_KEY) === stamp;
 		} catch (err) {
 			launched = false;
 		}
@@ -358,7 +453,7 @@
 			return;
 		}
 		try {
-			sessionStorage.setItem(LAUNCHED_KEY, "1");
+			sessionStorage.setItem(LAUNCHED_KEY, stamp);
 		} catch (err) {
 			// Private browsing: it will start again on a reload, which is
 			// still a game with the mod in it.

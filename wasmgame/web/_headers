@@ -31,3 +31,5 @@
 	Cache-Control: no-cache
 /mod-handoff.js
 	Cache-Control: no-cache
+/launch-api.js
+	Cache-Control: no-cache

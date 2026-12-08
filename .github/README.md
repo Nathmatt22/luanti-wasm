@@ -107,6 +107,32 @@ https://…/luanti/?mod=https://exemple.fr/mymod.zip&as=mymod&game=mtc_gameme&wo
 
 `mods=` takes a comma-separated list instead, and `play=0` installs without starting anything. The zip has to be served with CORS (`Access-Control-Allow-Origin`), since it is this page that fetches it. The address is remembered for the tab, so that reloading the page after the game is closed comes back to the launcher with the mod in place rather than starting it over.
 
+### In a tab of its own
+
+A frame is not always what the sending page wants: a tab is a page the player keeps, with storage that outlives it, and nothing to fit into somebody else's layout. What a tab cannot have is a channel: `Cross-Origin-Opener-Policy: same-origin` is the only value that grants the shared memory the engine runs on, and it severs `window.opener` in both directions (`same-origin-allow-popups` keeps the opener and loses `crossOriginIsolated` — measured in Chromium 151 and 153). The address is what is left, so the archive rides in the fragment, which no server ever sees.
+
+[`wasmgame/web/launch-api.js`](../wasmgame/web/launch-api.js) is that half, served as `/luanti/launch-api.js` and usable from any page:
+
+```html
+<script src="https://…/luanti/launch-api.js"></script>
+<script>
+	button.addEventListener("click", function () {
+		LuantiLaunch.open({
+			zip: blob,                 // Blob, File, ArrayBuffer or Uint8Array
+			name: "mymod",             // the folder in mods/
+			game: "minetest_game",     // optional; the world's game
+			world: "mymod",            // optional; defaults to the mod's name
+			player: "invité",          // optional
+			onError: function (err) { … }
+		});
+	});
+</script>
+```
+
+`open` returns the tab, or `null` when the browser refused it, and it has to be called from the click handler itself: the tab is opened on a blank page straight away and pointed at the game once the archive is read, so a slow read does not lose the player's gesture. What the tab does then is what a frame gets: install the mod, make the world, turn the mod on, start the engine with `--go`. The progress stays on that page, since there is no channel back.
+
+The address it builds is `#luanti-mod=<base64url zip>&luanti-as=mymod&luanti-game=…&luanti-world=…&luanti-player=…`, with `luanti-play=0` to install without starting. Base64 is a third larger than the archive and browsers stop at a couple of megabytes of address, so this suits a mod that is built rather than one carrying a lot of textures; `LuantiLaunch.open({ url: … })` builds the `?mod=` address for a zip that is hosted instead, and `LuantiLaunch.address()` returns the address without opening anything. A page that cannot load the script can build the same fragment itself — the receiving end is `mod-handoff.js`, and it needs nothing from the sending page.
+
 ## Hosting it
 
 A build is a handful of files side by side: `index.html`, `menu.js`, `launcher.js`, `luanti.js`, `luanti.wasm` and the two zips with `packs.json` naming them (the `luanti-wasm` artifact of the wasm workflow already has them all). Serve them as static files with two headers, without which the browser will not start the build:
