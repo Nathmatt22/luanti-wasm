@@ -45,14 +45,16 @@
 
 	// Written into minetest.conf where it does not have them yet, so that what
 	// the player changed in game stays. IPv6 is off because the WebSocket
-	// gateway relays IPv4 only, and a socket is only made for it: the engine
-	// would bind an IPv6 one and fail.
+	// gateway relays IPv4 only: the build has no IPv6 socket at all
+	// (UDPSocket::Init), a server asked to listen on `::` would not start, and
+	// the engine's own defaults say the same thing.
 	var CONF_DEFAULTS = [
 		"update_last_checked = disabled",
 		"no_mtg_notification = true",
 		"no_keycode_migration_warning = true",
 		"console_alpha = 200",
-		"enable_ipv6 = false"
+		"enable_ipv6 = false",
+		"ipv6_server = false"
 	].join("\n");
 
 	var canvas = document.getElementById("canvas");

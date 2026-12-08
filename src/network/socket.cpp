@@ -74,6 +74,16 @@ void UDPSocket::Init(bool ipv6)
 	}
 
 	// Use IPv6 if specified
+#ifdef __EMSCRIPTEN__
+	// There is no IPv6 socket in this build. The page relays sockets through a
+	// WebSocket gateway that speaks IPv4, and the shim underneath refuses any
+	// domain but AF_INET (emsocket_socket() answers EINVAL), so a socket asked
+	// for as IPv6 can only fail -- and it failed after the server had already
+	// decided to listen on `::`, which stopped the game at startup. Disabling
+	// it here means no AF_INET6 socket and no dual-stack one is ever made,
+	// whatever the settings or a minetest.conf say.
+	ipv6 = false;
+#endif
 	m_addr_family = ipv6 ? AF_INET6 : AF_INET;
 	m_handle = socket(m_addr_family, SOCK_DGRAM, IPPROTO_UDP);
 

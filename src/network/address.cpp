@@ -188,6 +188,24 @@ void Address::setAddress(u8 a, u8 b, u8 c, u8 d)
 
 void Address::setAddress(const IPv6AddressBytes *ipv6_bytes)
 {
+#ifdef __EMSCRIPTEN__
+	// No IPv6 in this build: the sockets the page relays (webshims' emsocket)
+	// refuse every domain but AF_INET, and the name resolver asks for IPv4
+	// only. What this call is used for is the IPv6 "any" address -- `::` --
+	// which is how a server says "listen on everything"; 0.0.0.0 is that same
+	// request in IPv4, and it is the one a socket here can carry. A real IPv6
+	// address is left as one, so that a socket refuses it instead of listening
+	// somewhere nobody asked for.
+	bool any = true;
+	if (ipv6_bytes) {
+		for (int i = 0; i < 16; i++)
+			any = any && ipv6_bytes->bytes[i] == 0;
+	}
+	if (any) {
+		setAddress(static_cast<u32>(0));
+		return;
+	}
+#endif
 	m_addr_family = AF_INET6;
 	if (ipv6_bytes)
 		memcpy(m_address.ipv6.s6_addr, ipv6_bytes->bytes, 16);

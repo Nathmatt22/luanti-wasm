@@ -471,8 +471,18 @@ void set_default_settings()
 #endif
 
 	// Network
+#ifdef __EMSCRIPTEN__
+	// The sockets the page relays are IPv4 only (see UDPSocket::Init), so
+	// nothing here offers IPv6: a server must not try to listen on `::`, and a
+	// name must not come back as an IPv6 address. Both settings stay, so that
+	// `luanti --help` and the settings still list them, but their defaults are
+	// the only values that work.
+	settings->setDefault("enable_ipv6", "false");
+	settings->setDefault("ipv6_server", "false");
+#else
 	settings->setDefault("enable_ipv6", "true");
 	settings->setDefault("ipv6_server", "true");
+#endif
 	settings->setDefault("max_packets_per_iteration", "1024");
 	settings->setDefault("port", "30000");
 	settings->setDefault("strict_protocol_version_checking", "false");
