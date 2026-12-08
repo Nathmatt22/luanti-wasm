@@ -18,7 +18,8 @@
 //     name: "mymod",             // the folder in mods/
 //     game: "mtc_gameme",        // optional; the world's game
 //     world: "mymod",            // optional; defaults to the mod's name
-//     player: "invité",          // optional; --name
+//     player: "invité",          // optional; --name, reduced to Luanti's
+//                                // own charset ("invite")
 //     play: true,                // optional; false installs without starting
 //     onOpen: function (tab, address) { … },
 //     onError: function (err) { … }

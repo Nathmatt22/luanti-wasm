@@ -131,6 +131,8 @@ A frame is not always what the sending page wants: a tab is a page the player ke
 </script>
 ```
 
+A `player` name is reduced to what Luanti accepts — 20 characters of `A-Za-z0-9-_`, accents dropped, `invité` becoming `invite` — because a server closes the connection on anything else and the game then stops with *Le jeu s'est arrêté*.
+
 `open` returns the tab, or `null` when the browser refused it, and it has to be called from the click handler itself: the tab is opened on a blank page straight away and pointed at the game once the archive is read, so a slow read does not lose the player's gesture. What the tab does then is what a frame gets: install the mod, make the world, turn the mod on, start the engine with `--go`. The progress stays on that page, since there is no channel back.
 
 The address it builds is `#luanti-mod=<base64url zip>&luanti-as=mymod&luanti-game=…&luanti-world=…&luanti-player=…`, with `luanti-play=0` to install without starting. Base64 is a third larger than the archive and browsers stop at a couple of megabytes of address, so this suits a mod that is built rather than one carrying a lot of textures; `LuantiLaunch.open({ url: … })` builds the `?mod=` address for a zip that is hosted instead, and `LuantiLaunch.address()` returns the address without opening anything. A page that cannot load the script can build the same fragment itself — the receiving end is `mod-handoff.js`, and it needs nothing from the sending page.

@@ -20,7 +20,8 @@
 //        mods: [{ name: "mymod", zip: blob }],  // Blob, ArrayBuffer or Uint8Array
 //        game: "mtc_gameme",                    // optional
 //        world: "mymod",                        // optional
-//        player: "invité",                      // optional
+//        player: "invité",                      // optional; "invite" for
+//                                              // Luanti, see playerName()
 //        play: true                             // optional; false installs only
 //      }, "*");
 //
@@ -139,6 +140,20 @@
 			.replace(/^[.-]+/, "");
 		base = base.slice(0, 64).replace(/[.-]+$/, "");
 		return base || fallback;
+	}
+
+	// The player a request names, held to what Luanti accepts: at most
+	// PLAYERNAME_SIZE characters of [A-Za-z0-9-_], since a server answers
+	// anything else by closing the connection ("Player name contains
+	// disallowed characters"). Accents are dropped rather than passed on:
+	// "invité" is one of those names, and the whole game stops for it.
+	function playerName(name) {
+		return String(name || "").normalize("NFD")
+				.replace(/[\u0300-\u036f]/g, "")
+				.replace(/[^A-Za-z0-9_-]+/g, "_")
+				.replace(/^[_-]+/, "")
+				.slice(0, 20)
+				.replace(/[_-]+$/, "");
 	}
 
 	// What a world can be called: any name that stays a child of worlds/.
@@ -306,8 +321,9 @@
 				// --go skips the game's own menu, which is where a player
 				// would otherwise have to pick the world again.
 				var args = ["luanti", "--world", "/luanti/worlds/" + world, "--go"];
-				if (request.player)
-					args.push("--name", String(request.player).slice(0, 20));
+				var player = playerName(request.player);
+				if (player)
+					args.push("--name", player);
 				report(target, "playing", "Lancement de « " + world + " »…",
 						{ world: world });
 				L.play(args);
